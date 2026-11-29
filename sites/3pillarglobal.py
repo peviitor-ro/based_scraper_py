@@ -10,6 +10,9 @@ session.headers.update({
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept": "application/json",
     "X-Requested-With": "XMLHttpRequest",
+    "sec-ch-ua": '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Linux"',
 })
 
 try:
@@ -62,10 +65,10 @@ for job in jobs:
     job_title = job.get("job_title") or job.get("jobTitle") or job.get("title") or ""
     job_link = job.get("job_link") or job.get("jobLink") or job.get("apply_url") or job.get("url") or ""
     if not job_link:
-        job_id = job.get("job_id") or job.get("jobId") or job.get("internal_job_code")
+        job_id = job.get("id") or job.get("job_id") or job.get("jobId") or job.get("internal_job_code")
         if job_id:
             job_link = f"https://3pillar.darwinbox.com/ms/candidatev2/main/careers/jobDetails/{job_id}"
-    location = job.get("location") or job.get("city") or "Cluj-Napoca"
+    location = job.get("location") or job.get("city") or job.get("locations") or "Cluj-Napoca"
     country = "Romania"
     city = "Cluj-Napoca"
     county = "Cluj"
