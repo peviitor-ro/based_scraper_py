@@ -24,7 +24,7 @@ if browser is None:
 
 content = ""
 for attempt in range(10):
-    with tempfile.TemporaryDirectory() as profile_dir:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile_dir:
         result = subprocess.run(
             [
                 browser,

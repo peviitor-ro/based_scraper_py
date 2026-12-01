@@ -140,7 +140,7 @@ def browser_data_once():
     if browser is None:
         return ""
 
-    with tempfile.TemporaryDirectory() as profile_dir:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile_dir:
         process = subprocess.Popen(
             [
                 browser,
