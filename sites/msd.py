@@ -14,7 +14,7 @@ headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 }
 
-data = {"appliedFacets":{"locations":["175e45027fe70148b1b5991701013774"]},"limit":20,"offset":0,"searchText":""}
+data = {"appliedFacets":{},"limit":20,"offset":0,"searchText":""}
 
 scraper.set_headers(headers)
 
@@ -25,8 +25,23 @@ try:
     response = scraper.post(apiUrl, json.dumps(data))
     if response.status_code == 200:
         job_data = response.json()
-        numberOfJobs = job_data.get("total", 0)
-        iteration = ceil(numberOfJobs / 20) if numberOfJobs > 0 else 1
+        romania_locations = [
+            value.get("id")
+            for facet in job_data.get("facets", [])
+            if facet.get("facetParameter") == "locationMainGroup"
+            for group in facet.get("values", [])
+            for value in group.get("values", [])
+            if value.get("descriptor", "").startswith("ROU")
+            or "Romania" in value.get("descriptor", "")
+        ]
+
+        if romania_locations:
+            data["appliedFacets"] = {"locations": romania_locations}
+            response = scraper.post(apiUrl, json.dumps(data))
+            job_data = response.json() if response.status_code == 200 else {"total": 0}
+
+        numberOfJobs = job_data.get("total", 0) if romania_locations else 0
+        iteration = ceil(numberOfJobs / 20) if numberOfJobs > 0 else 0
         
         for num in range(iteration):
             data["offset"] = num * 20
