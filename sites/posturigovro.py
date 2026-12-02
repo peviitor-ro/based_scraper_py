@@ -1,8 +1,11 @@
 import re
 import sys
+import time
 from pathlib import Path
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
@@ -19,6 +22,9 @@ ALL_JOBS_URL = f"{BASE_URL}/toate-posturile/"
 LOGO_URL = "https://posturi.gov.ro/wp-content/uploads/2022/01/Logo2-1-412x83.png"
 COMPANY = "posturi.gov.ro"
 PUBLISH_BATCH_SIZE = 250
+PAGE_DELAY = 0.3
+MAX_REQUEST_ATTEMPTS = 5
+RETRY_BACKOFF = 2
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -28,6 +34,41 @@ HEADERS = {
 }
 
 _counties = GetCounty()
+
+session = requests.Session()
+session.headers.update(HEADERS)
+_retry = Retry(
+    total=3,
+    connect=3,
+    read=3,
+    status=3,
+    backoff_factor=RETRY_BACKOFF,
+    status_forcelist=[429, 500, 502, 503, 504],
+    allowed_methods=frozenset(["GET", "HEAD", "OPTIONS"]),
+)
+_adapter = HTTPAdapter(max_retries=_retry)
+session.mount("https://", _adapter)
+session.mount("http://", _adapter)
+
+
+def fetch_page(page):
+    last_error = None
+    for attempt in range(1, MAX_REQUEST_ATTEMPTS + 1):
+        try:
+            response = session.get(
+                ALL_JOBS_URL, params={"pg_page": page}, timeout=30
+            )
+            response.raise_for_status()
+            return response
+        except requests.RequestException as exc:
+            last_error = exc
+            print(
+                f"Error on page {page} (attempt {attempt}/{MAX_REQUEST_ATTEMPTS}): {exc}",
+                flush=True,
+            )
+            if attempt < MAX_REQUEST_ATTEMPTS:
+                time.sleep(min(RETRY_BACKOFF * attempt, 30))
+    raise last_error
 
 # Normalized county → county seat lookup (lookup via _norm)
 COUNTY_SEATS_RAW = {
@@ -155,8 +196,7 @@ while True:
     print(f"Page {page}: {url}", flush=True)
 
     try:
-        resp = requests.get(ALL_JOBS_URL, params={"pg_page": page}, headers=HEADERS, timeout=30)
-        resp.raise_for_status()
+        resp = fetch_page(page)
     except requests.RequestException as e:
         print(f"Error on page {page}: {e}", flush=True)
         break
@@ -208,6 +248,7 @@ while True:
         break
 
     page += 1
+    time.sleep(PAGE_DELAY)
 
 print(f"Total jobs: {len(jobs)}", flush=True)
 
