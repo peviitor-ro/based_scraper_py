@@ -51,8 +51,13 @@ for file in files:
     if file.startswith('sites/'):
         directory = os.path.abspath(file).rsplit('/', 1)[0].replace('__test__/', '')
         file_name = file.rsplit('/', 1)[1]
+        scraper_path = directory + "/" + file_name
 
-        action = subprocess.run(["python3", directory + "/" + file_name], capture_output=True)
+        if not os.path.isfile(scraper_path):
+            print(f'⚠️ {file} was deleted, skipping')
+            continue
+
+        action = subprocess.run(["python3", scraper_path], capture_output=True)
         run_file = action.stdout.decode('utf-8')
         run_error = action.stderr.decode('utf-8')
 
