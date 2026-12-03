@@ -31,7 +31,11 @@ step = 10
 while True:
     response = session.post(
         api_url,
-        params={"page_number": page, "page_size": step},
+        params={
+            "page_number": page,
+            "page_size": step,
+            "filter[country][]": "Romania",
+        },
         json={
             "disable_switch_search_mode": False,
             "site_available_languages": ["en"],

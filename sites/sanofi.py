@@ -15,7 +15,7 @@ additionalHeaders = {
 scraper = Scraper()
 scraper.set_headers(additionalHeaders)
 
-url = "https://jobs.sanofi.com/en/search-jobs/results?CurrentPage=1&RecordsPerPage=100&Distance=50&RadiusUnitType=0&Keywords=&Location=&ShowRadius=False&IsPagination=False&FacetType=0&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=0&SearchType=2&ResultsType=0"
+url = "https://jobs.sanofi.com/en/search-jobs/results?CurrentPage=1&RecordsPerPage=100&Distance=50&RadiusUnitType=0&Keywords=Romania&Location=&ShowRadius=False&IsPagination=False&FacetType=0&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=0&SearchType=2&ResultsType=0"
 scraper.get_from_url(url, "JSON", verify=False)
 
 soup = BeautifulSoup(scraper.markup.get("results"), "html.parser")
@@ -27,9 +27,11 @@ for job in jobs:
     location_span = job.find("span", {"class": "job-location"})
     if location_span is None:
         continue
-    location = location_span.text.split(",")[0].strip().replace("Location: ", "")
-    if "Romania" not in location and "romania" not in location:
+    location_text = location_span.text.strip()
+    if "Romania" not in location_text and "romania" not in location_text:
         continue
+
+    location = location_text.split(",")[0].strip().replace("Location: ", "")
 
     job_title = job.find("h2")
     job_link = job.find("a")
