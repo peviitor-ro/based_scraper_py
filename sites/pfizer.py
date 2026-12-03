@@ -1,63 +1,88 @@
 from scraper.Scraper import Scraper
-from utils import translate_city, publish_logo, publish_or_update, show_jobs
+from utils import publish_or_update, publish_logo, create_job, show_jobs, translate_city
 from getCounty import GetCounty
 import json
-from math import ceil
 
 _counties = GetCounty()
-apiUrl = "https://pfizer.wd1.myworkdayjobs.com/wday/cxs/pfizer/PfizerCareers/jobs"
-scraper = Scraper()
+company = "Pfizer"
+
+API_URL = "https://www.pfizer.com/v1/api/workday/search"
+BASE_URL = "https://www.pfizer.com"
 
 headers = {
     "Accept": "application/json",
     "Content-Type": "application/json",
+    "User-Agent": "Mozilla/5.0",
 }
 
-data = {"appliedFacets":{},"limit":20,"offset":0,"searchText":"Romania"}
-
+scraper = Scraper()
 scraper.set_headers(headers)
 
-numberOfJobs = scraper.post(apiUrl, json.dumps(data)).json().get("total")
+jobs = []
+page = 1
 
-iteration = ceil(numberOfJobs/20)
+while True:
+    body = {
+        "keywords": "",
+        "pager": "50",
+        "sort": "latest",
+        "page": page,
+        "langcode": "en",
+        "region": ["Romania"],
+    }
 
-company = {"company": "Pfizer"}
-finaljobs = list()
+    response = scraper.post(API_URL, json.dumps(body))
+    data = response.json()
 
-for num in range(iteration):
-    data["offset"] = num * 20
-    jobs = scraper.post(apiUrl, json.dumps(data)).json().get("jobPostings")
+    api_data = data.get("data", {})
+    results = api_data.get("data", [])
 
-    for job in jobs:
+    # If results is not a list (e.g. "No jobs found" string), stop
+    if not isinstance(results, list) or not results:
+        break
 
-        job_title = job.get("title")
-        job_link = "https://pfizer.wd1.myworkdayjobs.com/en-US/PfizerCareers" + job.get("externalPath")
-        locationsText = job.get("locationsText")
+    for job in results:
+        job_title = job.get("title", "")
+        detail_page = job.get("detailPageUrl", "")
+        job_link = BASE_URL + detail_page if detail_page else ""
 
-        if "Romania" not in locationsText:
+        # Filter for Romania jobs only
+        locations = job.get("locations", "")
+        if not locations or "Romania" not in locations:
             continue
 
-        city = translate_city(locationsText.split("-")[-1].strip())
-        county = _counties.get_county(city)
-        if isinstance(county, list):
-            county = county[0] if county else None
+        # Extract city from locations string: "Romania - Bucharest; ..."
+        city = ""
+        for loc in locations.split(";"):
+            loc = loc.strip()
+            if loc.startswith("Romania -"):
+                city = loc.replace("Romania -", "").strip()
+                break
 
-        finaljobs.append({
-            "job_title": job_title,
-            "job_link": job_link,
-            "company": company.get("company"),
-            "country": "Romania",
-            "city": city,
-            "county": county
-        })
+        city = translate_city(city) if city else ""
+        county = _counties.get_county(city) if city else ""
 
-try:
-    publish_or_update(finaljobs)
-except Exception as e:
-    print(f"Failed to publish jobs: {e}")
+        jobs.append(
+            create_job(
+                job_title=job_title,
+                job_link=job_link,
+                company=company,
+                country="Romania",
+                city=city,
+                county=county,
+            )
+        )
 
-logo_url = (
-    "https://helix-core-components.digitalpfizer.com/static/logo/pfizer-logo-color.svg"
+    total_count = api_data.get("total_count", 0)
+    if page >= total_count or total_count == 0:
+        break
+
+    page += 1
+
+publish_or_update(jobs)
+publish_logo(
+    company,
+    "https://helix-core-components.digitalpfizer.com/static/logo/pfizer-logo-color.svg",
 )
-publish_logo(company.get("company"), logo_url)
-show_jobs(finaljobs)
+show_jobs(jobs)
+print(f"Total jobs: {len(jobs)}")
