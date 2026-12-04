@@ -67,9 +67,13 @@ for page in range(0, pages):
         post_data["offset"] = page * step
         obj = scraper.post(url, json.dumps(post_data))
 
-    for job in obj.json()["jobPostings"]:
-        job_title = job["title"]
-        job_link = "https://3m.wd1.myworkdayjobs.com/en-US/Search" + job["externalPath"]
+    for job in obj.json().get("jobPostings") or []:
+        job_title = job.get("title")
+        if not job_title:
+            continue
+        job_link = "https://3m.wd1.myworkdayjobs.com/en-US/Search" + job.get(
+            "externalPath", ""
+        )
         country = "Romania"
         remote = [job.get("remoteType") if job.get("remoteType") else []]
 

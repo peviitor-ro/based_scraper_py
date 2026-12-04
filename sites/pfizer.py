@@ -6,8 +6,10 @@ import json
 _counties = GetCounty()
 company = "Pfizer"
 
-API_URL = "https://www.pfizer.com/v1/api/workday/search"
-BASE_URL = "https://www.pfizer.com"
+API_URL = "https://pfizer.wd1.myworkdayjobs.com/wday/cxs/pfizer/PfizerCareers/jobs"
+DETAIL_URL = "https://pfizer.wd1.myworkdayjobs.com/wday/cxs/pfizer/PfizerCareers"
+JOB_URL = "https://pfizer.wd1.myworkdayjobs.com/en-US/PfizerCareers"
+ROMANIA_COUNTRY_ID = "f2e609fe92974a55a05fc1cdc2852122"
 
 headers = {
     "Accept": "application/json",
@@ -17,46 +19,57 @@ headers = {
 
 scraper = Scraper()
 scraper.set_headers(headers)
+session = scraper.session()
 
 jobs = []
-page = 1
+offset = 0
 
 while True:
     body = {
-        "keywords": "",
-        "pager": "50",
-        "sort": "latest",
-        "page": page,
-        "langcode": "en",
-        "region": ["Romania"],
+        "appliedFacets": {"Location_Country": [ROMANIA_COUNTRY_ID]},
+        "limit": 20,
+        "offset": offset,
+        "searchText": "",
     }
 
     response = scraper.post(API_URL, json.dumps(body))
     data = response.json()
 
-    api_data = data.get("data", {})
-    results = api_data.get("data", [])
+    results = data.get("jobPostings", [])
 
-    # If results is not a list (e.g. "No jobs found" string), stop
     if not isinstance(results, list) or not results:
         break
 
     for job in results:
         job_title = job.get("title", "")
-        detail_page = job.get("detailPageUrl", "")
-        job_link = BASE_URL + detail_page if detail_page else ""
+        detail_page = job.get("externalPath", "")
+        job_link = JOB_URL + detail_page if detail_page else ""
 
-        # Filter for Romania jobs only
-        locations = job.get("locations", "")
-        if not locations or "Romania" not in locations:
+        locations = []
+        if detail_page:
+            try:
+                detail = session.get(DETAIL_URL + detail_page, headers=headers).json()
+                job_info = detail.get("jobPostingInfo", {})
+                locations = [job_info.get("location", "")] + (
+                    job_info.get("additionalLocations") or []
+                )
+            except Exception:
+                locations = []
+
+        if not any("Romania" in loc for loc in locations if loc):
+            locations = [
+                loc.strip()
+                for loc in job.get("locationsText", "").split(";")
+                if "Romania" in loc
+            ]
+
+        if not any("Romania" in loc for loc in locations if loc):
             continue
 
-        # Extract city from locations string: "Romania - Bucharest; ..."
         city = ""
-        for loc in locations.split(";"):
-            loc = loc.strip()
-            if loc.startswith("Romania -"):
-                city = loc.replace("Romania -", "").strip()
+        for loc in locations:
+            if loc and loc.startswith("Romania -"):
+                city = loc.replace("Romania -", "", 1).strip()
                 break
 
         city = translate_city(city) if city else ""
@@ -73,11 +86,10 @@ while True:
             )
         )
 
-    total_count = api_data.get("total_count", 0)
-    if page >= total_count or total_count == 0:
+    total_count = data.get("total", 0)
+    offset += len(results)
+    if offset >= total_count or total_count == 0:
         break
-
-    page += 1
 
 publish_or_update(jobs)
 publish_logo(
