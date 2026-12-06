@@ -1,3 +1,4 @@
+import requests
 from scraper.Scraper import Scraper
 from utils import publish_or_update, publish_logo, create_job, show_jobs, translate_city
 from getCounty import GetCounty
@@ -7,15 +8,26 @@ _counties = GetCounty()
 company = "Rompetrol"
 
 BASE_URL = "https://careers.rompetrol.com"
-SEARCH_URL = f"{BASE_URL}/search/?q=&sortColumn=referencedate&sortDirection=desc&optionsFacetsDD_country=RO"
+SEARCH_URL = f"{BASE_URL}/search/?createNewAlert=false&q=&optionsFacetsDD_country=RO&optionsFacetsDD_dept=&locationsearch="
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+}
+
+session = requests.Session()
+session.headers.update(HEADERS)
+session.get(BASE_URL + "/", verify=False, timeout=30)
 
 scraper = Scraper()
-
-jobs = []
+response = session.get(SEARCH_URL, verify=False, timeout=30)
+scraper.__init__(response.text, "html.parser")
 
 # Get total job count from first page
-scraper.get_from_url(SEARCH_URL, verify=False, timeout=30)
-
 label = scraper.select_one("span.paginationLabel")
 total_jobs = 0
 if label:
@@ -25,17 +37,20 @@ if label:
 
 query_count = ceil(total_jobs / 25)
 
+jobs = []
+
 for query in range(query_count):
     startrow = query * 25
     url = f"{SEARCH_URL}&startrow={startrow}"
-    scraper.get_from_url(url, verify=False, timeout=30)
+    response = session.get(url, verify=False, timeout=30)
+    scraper.__init__(response.text, "html.parser")
 
     rows = scraper.select("tr.data-row")
     if not rows:
         break
 
     for row in rows:
-        link = row.select_one("a")
+        link = row.select_one("a.jobTitle-link")
         if not link:
             continue
 
