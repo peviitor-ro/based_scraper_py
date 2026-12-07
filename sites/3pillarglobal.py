@@ -25,7 +25,7 @@ payload = {
     "companyId": "main",
     "page": 1,
     "sort_option": "new",
-    "limit": 99,
+    "limit": 100,
     "department": [],
     "location": [],
     "work_mode": [],
@@ -196,43 +196,59 @@ def browser_data_once():
                 return ""
 
             conn = ws_connect(page["webSocketDebuggerUrl"])
-            expression = """
-            (async () => {
-              if (document.readyState !== 'complete') {
-                await new Promise(resolve => window.addEventListener('load', resolve, {once: true}));
-              }
-              await new Promise(resolve => setTimeout(resolve, 2000));
-              const csrf = document.cookie.split('; ').find(cookie => cookie.startsWith('XSRF-TOKEN='));
-              const response = await fetch(%s, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Accept': 'application/json',
-                  'Accept-Language': 'en',
-                  'X-Requested-With': 'XMLHttpRequest',
-                  'X-XSRF-TOKEN': csrf ? decodeURIComponent(csrf.split('=')[1]) : ''
-                },
-                body: %s
-              });
-              return JSON.stringify({status: response.status, body: await response.text()});
-            })()
-            """ % (json.dumps(api_url), json.dumps(json.dumps(payload)))
-            for call_id in range(1, 5):
-                result = cdp_call(
-                    conn,
-                    call_id,
-                    "Runtime.evaluate",
-                    {"expression": expression, "awaitPromise": True, "returnByValue": True},
-                )
-                value = result.get("result", {}).get("result", {}).get("value")
-                if value:
-                    parsed = json.loads(value)
-                    if parsed.get("status") == 200:
-                        return parsed.get("body", "")
-                time.sleep(3)
+            payloads = [payload]
+            payload_no_country = dict(payload)
+            payload_no_country["country"] = []
+            if payload_no_country != payload:
+                payloads.append(payload_no_country)
+
+            for request_payload in payloads:
+                expression = """
+                (async () => {
+                  if (document.readyState !== 'complete') {
+                    await new Promise(resolve => window.addEventListener('load', resolve, {once: true}));
+                  }
+                  await new Promise(resolve => setTimeout(resolve, 2000));
+                  const csrf = document.cookie.split('; ').find(cookie => cookie.startsWith('XSRF-TOKEN='));
+                  const response = await fetch(%s, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'Accept': 'application/json',
+                      'Accept-Language': 'en',
+                      'X-Requested-With': 'XMLHttpRequest',
+                      'X-XSRF-TOKEN': csrf ? decodeURIComponent(csrf.split('=')[1]) : ''
+                    },
+                    body: %s
+                  });
+                  return JSON.stringify({status: response.status, body: await response.text()});
+                })()
+                """ % (json.dumps(api_url), json.dumps(json.dumps(request_payload)))
+                for attempt in range(3):
+                    try:
+                        result = cdp_call(
+                            conn,
+                            attempt + 1,
+                            "Runtime.evaluate",
+                            {"expression": expression, "awaitPromise": True, "returnByValue": True},
+                        )
+                    except (TimeoutError, ConnectionError):
+                        break
+                    value = result.get("result", {}).get("result", {}).get("value")
+                    if value:
+                        parsed = json.loads(value)
+                        if parsed.get("status") == 200:
+                            body = parsed.get("body", "")
+                            data = json.loads(body or "{}")
+                            rows = data.get("data") or data.get("jobs") or data.get("allJobs") or []
+                            if isinstance(rows, dict):
+                                rows = rows.get("jobs") or rows.get("data") or []
+                            if rows or request_payload is payloads[-1]:
+                                return body
+                    time.sleep(2)
             return ""
-        except (OSError, ValueError, KeyError, TimeoutError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, TimeoutError, subprocess.SubprocessError, json.JSONDecodeError):
             return ""
         finally:
             if conn is not None:
@@ -263,25 +279,50 @@ if isinstance(jobs, dict):
     jobs = jobs.get("jobs") or jobs.get("data") or []
 
 final_jobs = []
+seen_links = set()
 for job in jobs:
     if not isinstance(job, dict):
         continue
-    job_title = job.get("title") or job.get("job_title") or job.get("jobTitle") or ""
+
+    location_parts = " ".join(
+        str(job.get(key) or "")
+        for key in ("location", "city", "locations", "officelocation_show_arr", "officelocations_without_area", "country")
+    )
+    country = str(job.get("country") or "")
+    if location_parts or country:
+        if "romania" not in (location_parts + " " + country).lower():
+            continue
+
+    job_title = job.get("title") or job.get("job_title") or job.get("jobTitle") or job.get("designation_display_name") or ""
     job_link = job.get("job_link") or job.get("jobLink") or job.get("apply_url") or job.get("url") or ""
     if not job_link:
-        job_id = job.get("id") or job.get("job_id") or job.get("jobId") or job.get("internal_job_code")
+        job_id = job.get("id") or job.get("job_id") or job.get("jobId")
         if job_id:
             job_link = job_url.format(job_id)
-    location = job.get("location") or job.get("city") or job.get("locations") or "Cluj-Napoca"
-    remote = "Remote" if job.get("is_remote") or "remote" in str(location).lower() else ""
+    if not job_title or not job_link or job_link in seen_links:
+        continue
+    seen_links.add(job_link)
+
+    location_text = str(job.get("officelocation_show_arr") or job.get("locations") or job.get("location") or job.get("city") or "")
+    remote = "Remote" if job.get("is_remote") or "remote" in location_text.lower() else ""
+    city = "Cluj-Napoca"
+    county = "Cluj"
+    if re.search(r"\btimisoara\b|\btimișoara\b", location_text, re.I):
+        city, county = "Timisoara", "Timis"
+    elif re.search(r"\bbucharest\b|\bbucuresti\b|\bbucurești\b", location_text, re.I):
+        city, county = "Bucuresti", "Bucuresti"
+    elif re.search(r"\biasi\b|\biași\b", location_text, re.I):
+        city, county = "Iasi", "Iasi"
+    elif re.search(r"\bcluj\b", location_text, re.I):
+        city, county = "Cluj-Napoca", "Cluj"
 
     final_jobs.append({
         "job_title": html.unescape(re.sub(r"\s+", " ", str(job_title))).strip(),
         "job_link": job_link,
         "company": company.get("company"),
         "country": "Romania",
-        "city": "Cluj-Napoca",
-        "county": "Cluj",
+        "city": city,
+        "county": county,
         "remote": remote,
     })
 
