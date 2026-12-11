@@ -13,7 +13,7 @@ company = "Borg Design"
 scraper = Scraper()
 scraper.get_from_url(url, verify=False)
 
-job_cards = scraper.find_all("li", {"class": "pos-card"})
+job_cards = scraper.find_all("article", {"class": "pos-card"})
 
 final_jobs = []
 
@@ -22,7 +22,7 @@ acurate_city = acurate_city_and_county(
 )
 
 for job in job_cards:
-    title_div = job.find("div", {"class": "title"})
+    title_div = job.find("h3", {"class": "title"})
     if not title_div:
         continue
 

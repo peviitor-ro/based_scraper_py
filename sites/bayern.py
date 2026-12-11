@@ -6,13 +6,11 @@ from utils import translate_city, acurate_city_and_county
 
 company = "Bayern"
 logo_url = "https://static.vscdn.net/images/careers/demo/bayer/1677751915::logo-bayer.svg"
-api_url = "https://jobs.bayer.com/api/get-jobs"
+api_url = "https://www.bestjobs.eu/api/proxy/v2/jobs"
 headers = {
     "Accept": "application/json",
-    "Content-Type": "application/json",
     "User-Agent": "Mozilla/5.0",
-    "Origin": "https://jobs.bayer.com",
-    "Referer": "https://jobs.bayer.com/jobs",
+    "Referer": "https://www.bestjobs.eu/company-profile/bayer",
 }
 
 _counties = GetCounty()
@@ -21,64 +19,53 @@ acurate_city = acurate_city_and_county(
 )
 
 session = requests.Session()
-session.get("https://jobs.bayer.com/", headers=headers, timeout=30)
+session.get(
+    "https://www.bestjobs.eu/company-profile/bayer", headers=headers, timeout=30
+)
 
 jobs = []
 seen_links = set()
-page = 1
-step = 10
 
-while True:
-    response = session.post(
+for keyword in ("bayer", "monsanto"):
+    response = session.get(
         api_url,
-        params={
-            "page_number": page,
-            "page_size": step,
-            "filter[country][]": "Romania",
-        },
-        json={
-            "disable_switch_search_mode": False,
-            "site_available_languages": ["en"],
-        },
+        params={"keyword": keyword, "limit": 100},
         headers=headers,
         timeout=30,
     )
     response.raise_for_status()
     data = response.json()
 
-    positions = data.get("jobs") or []
-    if not positions:
-        break
-
-    for job in positions:
-        locations = [
-            location
-            for location in job.get("locations") or []
-            if (location.get("country") or "").strip() == "Romania"
-        ]
-        if not locations:
+    for job in data.get("items") or []:
+        company_name = (job.get("companyName") or "").strip().lower()
+        if not (
+            company_name == "bayer"
+            or company_name.startswith("bayer ")
+            or company_name.startswith("bayer-")
+            or company_name.startswith("monsanto")
+        ):
             continue
 
-        original_url = job.get("originalURL")
-        job_link = (
-            f"https://jobs.bayer.com/{original_url}"
-            if original_url
-            else job.get("applyURL")
-        )
+        slug = job.get("slug")
+        job_link = f"https://www.bestjobs.eu/loc-de-munca/{slug}" if slug else None
         if not job_link or job_link in seen_links:
             continue
 
         cities = []
         counties = []
-        for location in locations:
-            name = (location.get("city") or "").strip()
+        for location in job.get("locations") or []:
+            name = (location.get("name") or "").split(",")[0].strip()
+            if not name:
+                continue
+
             accurate = acurate_city.get(name)
             if accurate:
                 cities.append(accurate["city"])
                 counties.append(accurate["county"])
             else:
-                cities.append(translate_city(name))
-                counties.append(_counties.get_county(name))
+                city = translate_city(name)
+                cities.append(city)
+                counties.append(_counties.get_county(city))
 
         jobs.append(
             create_job(
@@ -91,11 +78,6 @@ while True:
             )
         )
         seen_links.add(job_link)
-
-    if len(seen_links) >= data.get("totalJob", 0):
-        break
-
-    page += 1
 
 publish_or_update(jobs)
 publish_logo(company, logo_url)
