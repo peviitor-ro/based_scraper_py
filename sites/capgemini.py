@@ -3,25 +3,26 @@ from utils import translate_city, acurate_city_and_county, publish_or_update, pu
 from getCounty import GetCounty
 
 _counties = GetCounty()
-url = "https://www.capgemini.com/wp-json/macs/v1/jobs?country=ro-en&size=200"
+url = "https://www.capgemini.com/wp-json/llm/v1/jobs?country_code=ro-en&size=50"
 
 company = {"company": "Capgemini"}
 finalJobs = list()
 
 scraper = Scraper()
-scraper.get_from_url(url, "JSON")
 
-jobs = scraper.markup.get("data")
+jobs = []
+while url:
+    scraper.get_from_url(url, "JSON")
+    payload = scraper.markup
+    jobs.extend(payload.get("items", []))
+    url = payload.get("links", {}).get("next")
 
 acurate_city = acurate_city_and_county(Iasi={"city": "Iasi", "county": "Iasi"})
 
 for job in jobs:
     job_title = job.get("title")
-    job_link = (
-        "https://www.capgemini.com/ro-en/jobs/"
-        + job.get("_id")
-        + "/"
-        + job.get("title").replace(" ", "-").lower()
+    job_link = job.get("html_url") or (
+        "https://www.capgemini.com/jobs/" + job.get("id", "") + "/"
     )
 
     locations = job.get("location", "").split(",")
