@@ -3,6 +3,7 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 import requests
+import urllib3
 from bs4 import BeautifulSoup
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
@@ -10,6 +11,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from getCounty import GetCounty
 from utils import create_job, publish_or_update, publish_logo, show_jobs, translate_city
 
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 BASE_URL = "https://careers.novonordisk.com"
 SEARCH_URL = f"{BASE_URL}/search"
@@ -36,6 +38,7 @@ while True:
         params={"q": "", "locale": "en_GB", "startrow": startrow},
         headers=HEADERS,
         timeout=30,
+        verify=False,
     )
     response.raise_for_status()
 
