@@ -10,7 +10,7 @@ from getCounty import GetCounty
 import requests
 
 _counties = GetCounty()
-url = "https://www.thoughtworks.com/rest/careers/jobs"
+url = "https://www.thoughtworks.com/rest/careersv2/jobs"
 
 company = {"company": "ThoughtWorks"}
 finalJobs = list()
@@ -18,8 +18,11 @@ finalJobs = list()
 jobs = requests.get(url, timeout=20).json().get("jobs") or []
 
 acurate_city = acurate_city_and_county(
-    Cluj={"city": "Cluj-Napoca", "county": "Cluj"},
-    Iasi={"city": "Iasi", "county": "Iasi"},
+    **{
+        "Cluj-Napoca": {"city": "Cluj-Napoca", "county": "Cluj"},
+        "Iasi": {"city": "Iasi", "county": "Iasi"},
+        "Bucuresti": {"city": "Bucuresti", "county": "Bucuresti"},
+    }
 )
 
 for job in jobs:
@@ -30,22 +33,36 @@ for job in jobs:
         job_link = "https://www.thoughtworks.com/careers/jobs/" + str(
             job.get("sourceSystemId")
         )
-        city = translate_city(job.get("location", "").split("-")[0].strip())
+
+        cities = []
+        counties = []
+        locations = job.get("location", "").split(";")
+
+        for location in locations:
+            city = translate_city(location.split("-")[0].strip())
+            if not city or city in cities:
+                continue
+
+            if city in acurate_city.keys():
+                city_data = acurate_city[city]
+                city = city_data["city"]
+                county = city_data["county"]
+            else:
+                county = _counties.get_county(city)
+
+            cities.append(city)
+            for item in county if isinstance(county, list) else [county]:
+                if item and item not in counties:
+                    counties.append(item)
 
         job = create_job(
             job_title=job_title,
             job_link=job_link,
             company=company.get("company"),
             country=country,
+            city=cities,
+            county=counties,
         )
-
-        if city and city in acurate_city.keys():
-            city_data = acurate_city[city]
-            job["city"] = city_data["city"]
-            job["county"] = city_data["county"]
-        else:
-            job["city"] = city
-            job["county"] = _counties.get_county(city)
 
         finalJobs.append(job)
 
