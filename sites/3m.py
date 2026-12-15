@@ -9,15 +9,19 @@ _counties = GetCounty()
 
 def get_aditional_city(url):
     scraper = Scraper()
-    scraper.get_from_url(url, "JSON")
+    scraper.set_headers({"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+    try:
+        scraper.get_from_url(url, "JSON")
+    except Exception:
+        return [], []
 
-    job = scraper.markup.get("jobPostingInfo").get("additionalLocations")
+    job_info = scraper.markup.get("jobPostingInfo") if isinstance(scraper.markup, dict) else {}
+    job = job_info.get("additionalLocations") or []
 
     cities = []
     counties = []
 
     for city in job:
-        location = None
         if "," in city:
             location = translate_city(city.split(",")[0])
         else:
@@ -25,14 +29,12 @@ def get_aditional_city(url):
 
         county = _counties.get_county(location)
         if not county:
-            location_city = scraper.markup.get("jobPostingInfo").get("location")
-
+            location_city = job_info.get("location") or ""
             if "," in location_city:
                 location = translate_city(location_city.split(",")[0])
             else:
-                location = translate_city(location_city.split(" ")[0])
-
-        county = _counties.get_county(location)
+                location = translate_city(location_city.split(" ")[0].strip())
+            county = _counties.get_county(location)
 
         if county:
             cities.append(location)
@@ -51,23 +53,43 @@ post_data = {
     "searchText": "",
 }
 
-headers = {"Content-Type": "application/json"}
+headers = {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0",
+}
 
 jobs = []
 
 scraper = Scraper()
 scraper.set_headers(headers)
 obj = scraper.post(url, json.dumps(post_data))
+
+data = {}
+if obj.status_code == 200:
+    try:
+        data = obj.json()
+    except ValueError:
+        print("Failed to decode jobs response")
+else:
+    print(f"Failed to fetch jobs: {obj.status_code}")
+
 step = 20
-total_jobs = obj.json()["total"]
-pages = ceil(total_jobs / step)
+total_jobs = data.get("total", 0)
+pages = ceil(total_jobs / step) if total_jobs else 0
 
 for page in range(0, pages):
     if page > 0:
         post_data["offset"] = page * step
         obj = scraper.post(url, json.dumps(post_data))
+        if obj.status_code != 200:
+            continue
+        try:
+            data = obj.json()
+        except ValueError:
+            continue
 
-    for job in obj.json().get("jobPostings") or []:
+    for job in data.get("jobPostings") or []:
         job_title = job.get("title")
         if not job_title:
             continue

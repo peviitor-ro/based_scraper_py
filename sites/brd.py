@@ -1,28 +1,36 @@
 from scraper.Scraper import Scraper
 from utils import publish_or_update, publish_logo, show_jobs
+import requests
 
 url = "https://brd.ro/cariere"
 
 scraper = Scraper()
-scraper.get_from_url(url, verify=False, timeout=15)
-
 company = "BRD"
 j = set()
 
-elements = scraper.find_all("a", {"class": "category-card-link"})
+try:
+    scraper.get_from_url(url, verify=False, timeout=30)
 
-for element in elements:
-    jobCategory = "https://brd.ro" + element["href"]
-    scraper.get_from_url(jobCategory, verify=False, timeout=15)
+    elements = scraper.find_all("a", {"class": "category-card-link"})
 
-    jobs = scraper.find_all("div", {"class": "card"})
-    category = element.text.strip()
+    for element in elements:
+        jobCategory = "https://brd.ro" + element["href"]
+        try:
+            scraper.get_from_url(jobCategory, verify=False, timeout=30)
+        except requests.exceptions.RequestException:
+            continue
 
-    for job in jobs:
-        title = job.find("div", {"class": "card-header"}).text
-        link = "https://brd.ro" + job.find("a")["href"]
+        jobs = scraper.find_all("div", {"class": "card"})
+        category = element.text.strip()
 
-        j.add((title, link, category))
+        for job in jobs:
+            title = job.find("div", {"class": "card-header"}).text
+            link = "https://brd.ro" + job.find("a")["href"]
+
+            j.add((title, link, category))
+except requests.exceptions.RequestException as e:
+    print(f"Could not reach {url}: {e}")
+
 finalJobs = list()
 
 for job in j:
