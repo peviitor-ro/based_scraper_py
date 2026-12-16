@@ -14,7 +14,7 @@ company = "fga"
 browser = next(
     (
         path
-        for name in ("google-chrome", "chromium", "chromium-browser")
+        for name in ("google-chrome", "chromium", "chromium-browser", "google-chrome-stable")
         if (path := shutil.which(name))
     ),
     None,
@@ -23,7 +23,7 @@ if browser is None:
     raise RuntimeError("A Chrome/Chromium browser is required to load the FGA careers page")
 
 content = ""
-for attempt in range(10):
+for attempt in range(15):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile_dir:
         result = subprocess.run(
             [
@@ -32,21 +32,26 @@ for attempt in range(10):
                 "--no-sandbox",
                 "--disable-gpu",
                 "--disable-dev-shm-usage",
+                "--disable-blink-features=AutomationControlled",
+                "--window-size=1920,1080",
+                "--lang=ro-RO,ro",
                 "--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                "--virtual-time-budget=20000",
+                "--virtual-time-budget=30000",
                 f"--user-data-dir={profile_dir}",
                 "--dump-dom",
                 url,
             ],
             capture_output=True,
             text=True,
-            timeout=90,
+            timeout=120,
         )
     if result.returncode == 0:
         content = result.stdout
-        if "Just a moment" not in content:
+        if 'href="https://www.fgaromania.ro/anunt-' in content:
             break
-    time.sleep(1)
+        if "Just a moment" not in content and content.strip():
+            break
+    time.sleep(2)
 else:
     raise RuntimeError("Failed to load the FGA careers page")
 
