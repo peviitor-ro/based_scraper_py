@@ -3,15 +3,24 @@ from utils import publish_or_update, publish_logo, translate_city, show_jobs
 from getCounty import GetCounty
 
 _counties = GetCounty()
-url = "https://www.novartis.com/ro-ro/cariere/cauta-un-job?search_api_fulltext=&country%5B0%5D=LOC_RO&early_talent=All&page=0"
+url = "https://jobapi.novartis.com.cn/ro-ro/cariere/cauta-un-job?search_api_fulltext=&country%5B0%5D=LOC_RO&early_talent=All&page="
 
 company = {"company": "Novartis"}
 finaljobs = list()
 
 scraper = Scraper()
-scraper.get_from_url(url)
 
-jobs = scraper.find("table", {"class": "views-table"}).find("tbody").find_all("tr")
+
+def get_jobs(page):
+    scraper.get_from_url(url + str(page))
+    table = scraper.find("table", {"class": "views-table"})
+    if table is None:
+        return []
+    tbody = table.find("tbody")
+    return tbody.find_all("tr") if tbody else []
+
+
+jobs = get_jobs(0)
 page = 0
 
 while True:
@@ -38,14 +47,9 @@ while True:
             )
 
         page += 1
-        scraper.get_from_url(
-            "https://www.novartis.com/ro-ro/cariere/cauta-un-job?search_api_fulltext=&country%5B0%5D=LOC_RO&early_talent=All&page="
-            + str(page)
-        )
-
-        jobs = (
-            scraper.find("table", {"class": "views-table"}).find("tbody").find_all("tr")
-        )
+        jobs = get_jobs(page)
+        if not jobs:
+            break
     except:
         break
 

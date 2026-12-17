@@ -15,9 +15,19 @@ url = "https://careers.amd.com/api/jobs?stretchUnit=MILES&stretch=10&location=Ro
 company = "AMD"
 
 scraper = Scraper()
-scraper.get_from_url(url, type="JSON")
+scraper.set_headers(
+    {
+        "Accept": "application/json",
+        "User-Agent": "Mozilla/5.0",
+    }
+)
 
-jobs_elements = scraper.markup.get("jobs")
+jobs_elements = []
+try:
+    scraper.get_from_url(url, type="JSON", timeout=20)
+    jobs_elements = (scraper.markup or {}).get("jobs", []) or []
+except Exception as e:
+    print(f"Warning: could not fetch AMD jobs: {e}")
 
 jobs = []
 for job in jobs_elements:
