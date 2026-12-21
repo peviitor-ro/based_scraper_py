@@ -1,20 +1,15 @@
 import sys
 from pathlib import Path
-from urllib.parse import urljoin
 
 import requests
-import urllib3
-from bs4 import BeautifulSoup
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from getCounty import GetCounty
-from utils import create_job, publish_or_update, publish_logo, show_jobs, translate_city
+from utils import create_job, publish_logo, publish_or_update, show_jobs, translate_city
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-BASE_URL = "https://careers.novonordisk.com"
-SEARCH_URL = f"{BASE_URL}/search"
+API_URL = "https://www.novonordisk.com/bin/nncorp/careersearch"
+JOB_URL = "https://careers.novonordisk.com/job/{job_id}"
 LOGO_URL = "https://www.novonordisk.ro/content/dam/nncorp/global/en/ogp/nn-logo.png"
 COMPANY = "Novo Nordisk"
 HEADERS = {
@@ -23,60 +18,55 @@ HEADERS = {
         "AppleWebKit/537.36 (KHTML, like Gecko) "
         "Chrome/124.0.0.0 Safari/537.36"
     ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept": "application/json",
 }
 
 _counties = GetCounty()
 
+response = requests.get(
+    API_URL,
+    params={"keyword": "", "category": "", "country": "Romania", "locale": "en"},
+    headers=HEADERS,
+    timeout=30,
+)
+response.raise_for_status()
+payload = response.json()
+items = payload.get("data", {}).get("jobs", [])
+
 jobs = []
 seen_jobs = set()
-startrow = 0
 
-while True:
-    response = requests.get(
-        SEARCH_URL,
-        params={"q": "", "locale": "en_GB", "startrow": startrow},
-        headers=HEADERS,
-        timeout=30,
-        verify=False,
-    )
-    response.raise_for_status()
+for item in items:
+    job_title = (item.get("jobTitle") or "").strip()
+    job_id = (item.get("jobId") or "").strip()
+    if not job_title or not job_id:
+        continue
 
-    soup = BeautifulSoup(response.text, "html.parser")
-    rows = soup.select("tr.data-row")
-    if not rows:
-        break
+    job_link = JOB_URL.format(job_id=job_id)
+    if job_link in seen_jobs:
+        continue
 
-    for row in rows:
-        link = row.select_one("a.jobTitle-link")
-        location_el = row.select_one("td.colLocation span.jobLocation")
-        if not link or not location_el:
-            continue
+    city = ((item.get("jobCity") or {}).get("value") or "").strip()
+    if not city:
+        location = (item.get("jobLocationLabel") or "").strip()
+        parts = [part.strip() for part in location.split(",") if part.strip()]
+        if parts and parts[-1].lower() != "romania":
+            city = parts[-1]
+        elif len(parts) > 1:
+            city = parts[1]
 
-        location = " ".join(location_el.get_text(" ", strip=True).split())
-        location_parts = [part.strip().upper() for part in location.split(",")]
-        if "ROMANIA" not in location_parts and "RO" not in location_parts:
-            continue
+    city = translate_city(city) if city else ""
+    counties = _counties.get_county(city) if city else []
 
-        job_title = link.get_text(" ", strip=True)
-        job_link = urljoin(BASE_URL, link.get("href", ""))
-        if not job_title or not job_link or job_link in seen_jobs:
-            continue
-
-        city = translate_city(location.split(",")[0].strip())
-        counties = _counties.get_county(city) if city else []
-
-        seen_jobs.add(job_link)
-        jobs.append(create_job(
-            job_title=job_title,
-            job_link=job_link,
-            company=COMPANY,
-            country="Romania",
-            city=[city] if city else [],
-            county=counties,
-        ))
-
-    startrow += len(rows)
+    seen_jobs.add(job_link)
+    jobs.append(create_job(
+        job_title=job_title,
+        job_link=job_link,
+        company=COMPANY,
+        country="Romania",
+        city=[city] if city else [],
+        county=counties,
+    ))
 
 publish_or_update(jobs)
 publish_logo(COMPANY, LOGO_URL)
