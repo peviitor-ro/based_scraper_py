@@ -34,16 +34,28 @@ for job in response.json().get("jobs", []):
     office_text = " ; ".join(
         office.get("name") or "" for office in job.get("offices") or []
     )
-    locations = " ; ".join(part for part in (location_text, office_text) if part)
+    metadata_location_values = [
+        item.get("value", "")
+        for item in (job.get("metadata") or [])
+        if "location" in normalize_text(item.get("name", ""))
+        or "office" in normalize_text(item.get("name", ""))
+    ]
+    locations = " ; ".join(
+        part for part in (location_text, office_text, *metadata_location_values) if part
+    )
     description_text = html_to_text(job.get("content") or "")
     signals = [title, locations, description_text]
+    normalized_locations = normalize_text(locations)
+    normalized_title = normalize_text(title)
+    is_remote = "remote" in normalize_text(" ".join([title, location_text]))
+    is_europe_region = any(
+        token in normalized_locations or token in normalized_title
+        for token in ("europe", "emea", "cee", "eastern europe")
+    )
 
     if has_romania_signal(*signals):
         job_data = build_job(COMPANY, title, job_link, signals, signals)
-    elif (
-        "europe" in normalize_text(locations)
-        or "europe" in normalize_text(title)
-    ) and "remote" in normalize_text(title):
+    elif is_europe_region and is_remote:
         city = infer_city(*signals)
         county = _counties.get_county(city) or [] if city else []
         job_data = create_job(
