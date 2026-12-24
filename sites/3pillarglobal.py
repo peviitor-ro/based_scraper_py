@@ -132,7 +132,7 @@ def browser_data_once():
     browser = next(
         (
             path
-            for name in ("google-chrome", "chromium", "chromium-browser")
+            for name in ("google-chrome-stable", "google-chrome", "chromium-browser", "chromium")
             if (path := shutil.which(name))
         ),
         None,
@@ -205,10 +205,17 @@ def browser_data_once():
             for request_payload in payloads:
                 expression = """
                 (async () => {
+                  const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
                   if (document.readyState !== 'complete') {
                     await new Promise(resolve => window.addEventListener('load', resolve, {once: true}));
                   }
-                  await new Promise(resolve => setTimeout(resolve, 2000));
+                  for (let i = 0; i < 15; i++) {
+                    const title = (document.title || '').toLowerCase();
+                    const blocked = title.includes('just a moment') || title.includes('attention required') || title.includes('cloudflare');
+                    if (!blocked && document.cookie.includes('XSRF-TOKEN=')) break;
+                    await sleep(2000);
+                  }
+                  await sleep(1000);
                   const csrf = document.cookie.split('; ').find(cookie => cookie.startsWith('XSRF-TOKEN='));
                   const response = await fetch(%s, {
                     method: 'POST',
@@ -222,7 +229,8 @@ def browser_data_once():
                     },
                     body: %s
                   });
-                  return JSON.stringify({status: response.status, body: await response.text()});
+                  const body = await response.text();
+                  return JSON.stringify({status: response.status, body: body, title: document.title || ''});
                 })()
                 """ % (json.dumps(api_url), json.dumps(json.dumps(request_payload)))
                 for attempt in range(3):
@@ -240,13 +248,16 @@ def browser_data_once():
                         parsed = json.loads(value)
                         if parsed.get("status") == 200:
                             body = parsed.get("body", "")
-                            data = json.loads(body or "{}")
+                            try:
+                                data = json.loads(body or "{}")
+                            except ValueError:
+                                data = {}
                             rows = data.get("data") or data.get("jobs") or data.get("allJobs") or []
                             if isinstance(rows, dict):
                                 rows = rows.get("jobs") or rows.get("data") or []
                             if rows or request_payload is payloads[-1]:
                                 return body
-                    time.sleep(2)
+                    time.sleep(3)
             return ""
         except (OSError, ValueError, KeyError, TimeoutError, subprocess.SubprocessError, json.JSONDecodeError):
             return ""
