@@ -2,6 +2,10 @@ from scraper.Scraper import Scraper
 from utils import publish_or_update, publish_logo, create_job, show_jobs, translate_city
 from getCounty import GetCounty
 import re
+from urllib3.exceptions import InsecureRequestWarning
+import urllib3
+
+urllib3.disable_warnings(InsecureRequestWarning)
 
 _counties = GetCounty()
 company = "Notino"
@@ -11,6 +15,7 @@ scraper = Scraper()
 
 page = 1
 jobs = []
+seen_links = set()
 
 while True:
     url = f"{BASE_URL}?page={page}"
@@ -26,26 +31,35 @@ while True:
         if job_link and not job_link.startswith("http"):
             job_link = "https://career.notino.ro" + job_link
 
-        location = ""
+        location_text = ""
+        city = ""
         places = card.select_one("ul.uk-list.uk-list--places")
         if places:
             li = places.find("li")
             if li:
-                location = li.get_text(strip=True)
+                location_text = li.get_text(" ", strip=True)
+                strong = li.find("strong")
+                if strong:
+                    city = strong.get_text(strip=True)
 
         # Only keep jobs located in Romania
-        if "RO" not in location and "Romania" not in location and "România" not in location:
+        loc_lower = location_text.lower()
+        is_ro = bool(
+            re.search(r"\bRO\b", location_text)
+            or "romania" in loc_lower
+            or "românia" in loc_lower
+        )
+        if not is_ro:
             continue
 
-        city = ""
-        county = ""
-        if location:
-            city_match = re.search(r"<strong>([^<]+)</strong>", location)
-            if city_match:
-                city = translate_city(city_match.group(1))
-            else:
-                city = translate_city(location.split(",")[0].strip())
-            county = _counties.get_county(city)
+        if not city and location_text:
+            city = location_text.split(",")[0].strip()
+        city = translate_city(city)
+        county = _counties.get_county(city) if city else ""
+
+        if job_link in seen_links:
+            continue
+        seen_links.add(job_link)
 
         jobs.append(
             create_job(
@@ -70,8 +84,6 @@ while True:
                 active_index = i
                 break
         if active_index != -1 and active_index < len(lis) - 1:
-            next_page_exists = True
-        elif active_index == -1 and len(lis) > 0:
             next_page_exists = True
 
     if not next_page_exists:
