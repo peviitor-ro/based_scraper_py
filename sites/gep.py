@@ -125,20 +125,24 @@ def indexed_jobs(session):
 
     pattern = re.compile(
         r'external_id:"geppeoplecentral\.darwinbox\.com:([a-f0-9]{10,})"'
-        r"[^}]*?location:\"([^\"]*)\"",
+        r'[^}]*?title:"([^"]*)"'
+        r'[^}]*?location:"([^"]*)"',
         re.S | re.I,
     )
-    job_ids = []
-    for page in pages:
-        for job_id, location in pattern.findall(page):
-            if "romania" in location.lower() and job_id not in job_ids:
-                job_ids.append(job_id)
-
+    seen_ids = set()
     jobs = []
-    for job_id in job_ids:
-        job = source_job(session, job_id)
-        if job and job not in jobs:
-            jobs.append(job)
+    for page in pages:
+        for job_id, title, location in pattern.findall(page):
+            if job_id in seen_ids or "romania" not in location.lower():
+                continue
+            if not re.search(r"\bCluj\b", location, re.I):
+                continue
+            seen_ids.add(job_id)
+            job = source_job(session, job_id)
+            if job is None:
+                job = build_job(title, job_url.format(job_id))
+            if job not in jobs:
+                jobs.append(job)
     return jobs
 
 
