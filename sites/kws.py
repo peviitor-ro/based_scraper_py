@@ -12,7 +12,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 _counties = GetCounty()
 company = 'KWS'
-SEARCH_URL = 'https://jobs.kws.com/search/?createNewAlert=false&q=&optionsFacetsDD_country=RO&optionsFacetsDD_city=&optionsFacetsDD_department=&optionsFacetsDD_customfield2=&optionsFacetsDD_customfield4='
+SEARCH_URL = 'https://jobs.kws.com/search/?q=&sortColumn=referencedate&sortDirection=desc&startrow='
 ROMANIA_PAGE_URL = 'https://www.kws.com/ro/ro/despre-noi/cariere/posturi-vacante-in-kws-romania.html'
 
 scraper = Scraper()
@@ -31,6 +31,15 @@ def fetch_with_retry(scraper_obj, url, max_retries=2, delay=3):
                 delay *= 2
     if last_error:
         raise last_error
+
+
+def normalize_job_link(href):
+    href = (href or '').strip()
+    if not href:
+        return ''
+    if href.startswith('/'):
+        return 'https://jobs.kws.com' + href
+    return href
 
 
 def is_job_open(job_url):
@@ -52,8 +61,25 @@ def extract_city_from_title(title):
     return ''
 
 
-def build_job(title, link):
-    city = extract_city_from_title(title)
+def is_romania_location(location):
+    loc = (location or '').lower()
+    return 'romania' in loc or 'bucuresti' in loc or 'bucharest' in loc
+
+
+def parse_city(location):
+    if not location:
+        return ''
+    parts = [p.strip() for p in location.split(',') if p.strip()]
+    if not parts:
+        return ''
+    first = remove_diacritics(parts[0])
+    if first.lower() in ('romania', 'ro'):
+        return ''
+    return translate_city(first)
+
+
+def build_job(title, link, location=''):
+    city = parse_city(location) or extract_city_from_title(title)
     county = _counties.get_county(city) if city else None
     job = create_job(
         job_title=title,
@@ -84,45 +110,43 @@ def dedupe_jobs(jobs_list):
 
 jobs = []
 
+# Primary source: global search listing filtered for Romania locations.
 try:
-    fetch_with_retry(scraper, SEARCH_URL)
+    for start in range(0, 200, 25):
+        page_scraper = Scraper()
+        fetch_with_retry(page_scraper, SEARCH_URL + str(start))
+        searchresults_table = page_scraper.find('table', id='searchresults')
+        if not searchresults_table:
+            break
+        tbody = searchresults_table.find('tbody')
+        rows = tbody.find_all('tr') if tbody else []
+        if not rows:
+            break
+        for row in rows:
+            link_el = row.find('a', class_='jobTitle-link')
+            if not link_el:
+                continue
+            location_el = row.find('span', class_='jobLocation')
+            location = location_el.get_text(' ', strip=True) if location_el else ''
+            if not is_romania_location(location):
+                continue
+            job_title = link_el.get_text(strip=True)
+            job_link = normalize_job_link(link_el.get('href', ''))
+            if job_title and job_link:
+                jobs.append(build_job(job_title, job_link, location))
+        if len(rows) < 25:
+            break
 except (ConnectTimeout, ConnectionError):
-    print("Could not connect to the website. Exiting successfully.")
-    publish_or_update(jobs)
-    publish_logo(company, 'https://rmkcdn.successfactors.com/26823ea3/7e38ad11-136a-4629-bfec-6.svg')
-    show_jobs(jobs)
-    sys.exit(0)
+    pass
+except Exception:
+    pass
 
-searchresults_table = scraper.find('table', id='searchresults')
-if searchresults_table:
-    tbody = searchresults_table.find('tbody')
-    jobs_elements = tbody.find_all('tr') if tbody else []
-    for job in jobs_elements:
-        link_el = job.find('a', class_='jobTitle-link')
-        if not link_el:
-            continue
-        job_title = link_el.get_text(strip=True)
-        job_link = 'https://jobs.kws.com' + link_el.get('href', '')
-        location_el = job.find('span', class_='jobLocation')
-        city = ''
-        if location_el:
-            city = translate_city(remove_diacritics(location_el.get_text(strip=True).split(',')[0]))
-        county = _counties.get_county(city) if city else None
-        jobs.append(create_job(
-            job_title=job_title,
-            job_link=job_link,
-            city=city,
-            county=county,
-            country='Romania',
-            company=company,
-        ))
-
-# Fallback: Romania careers page may list local jobs not surfaced by the search filter
+# Fallback: Romania careers page may list local jobs not surfaced by the search listing.
 try:
     page_scraper = Scraper()
     fetch_with_retry(page_scraper, ROMANIA_PAGE_URL)
     for link in page_scraper.find_all('a', href=True):
-        href = link.get('href', '').strip()
+        href = normalize_job_link(link.get('href', ''))
         if 'jobs.kws.com/job/' not in href or not is_job_open(href):
             continue
         job_page = Scraper()
@@ -135,6 +159,8 @@ try:
         page_title = re.sub(r'\s*Job Details\s*\|\s*KWS SAAT SE\s*$', '', page_title, flags=re.I).strip()
         if page_title:
             jobs.append(build_job(page_title, href))
+except (ConnectTimeout, ConnectionError):
+    pass
 except Exception:
     pass
 
