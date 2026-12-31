@@ -13,9 +13,15 @@ _counties = GetCounty()
 url = "https://www.thoughtworks.com/rest/careersv2/jobs"
 
 company = {"company": "ThoughtWorks"}
-finalJobs = list()
+finalJobs = []
 
-jobs = requests.get(url, timeout=20).json().get("jobs") or []
+response = requests.get(
+    url,
+    timeout=20,
+    headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+)
+response.raise_for_status()
+jobs = response.json().get("jobs") or []
 
 acurate_city = acurate_city_and_county(
     **{
