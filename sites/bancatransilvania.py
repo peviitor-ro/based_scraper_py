@@ -9,9 +9,13 @@ url = "https://cariere.bancatransilvania.ro/hrscapi/api/CareersSite/jobOpenings?
 jobs = []
 
 scraper = Scraper()
-scraper.get_from_url(url, "JSON")
-
-response = scraper.markup.get("jobOpenings")
+scraper.set_headers({"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+try:
+    scraper.get_from_url(url, "JSON", timeout=20)
+    response = (scraper.markup or {}).get("jobOpenings") or []
+except Exception as e:
+    print(f"Warning: could not fetch {company} jobs: {e}")
+    response = []
 
 for job in response:
     job_title = job.get("title")
@@ -20,7 +24,7 @@ for job in response:
         + job.get("postSlug")
     )
     country = "Romania"
-    locations = job.get("locations")
+    locations = job.get("locations") or []
 
     cities = []
     counties = []
